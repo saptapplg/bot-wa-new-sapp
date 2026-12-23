@@ -1,0 +1,90 @@
+name: web2apk
+run-name: web2apk-${{ inputs.id }}
+on:
+  workflow_dispatch:
+    inputs:
+      url: { required: true }
+      nama: { required: true }
+      id: { required: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v5
+        with: { gradle-version: '8.14.3' }
+      - name: Buat proyek
+        env:
+          URL: ${{ inputs.url }}
+          NAMA: ${{ inputs.nama }}
+          ID: ${{ inputs.id }}
+        run: |
+          NAMA=$(printf '%s' "$NAMA" | tr -cd 'A-Za-z0-9 ')
+          ID=$(printf '%s' "$ID" | tr -cd '0-9')
+          mkdir -p app/src/main/java/app app/src/main/assets
+          printf '%s' "$URL" > app/src/main/assets/url.txt
+          cat > settings.gradle <<X
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          X
+          cat > app/build.gradle <<X
+          plugins { id 'com.android.application' version '8.13.0' }
+          android {
+            namespace 'app'
+            compileSdk 35
+            defaultConfig {
+              applicationId 'com.web2apk.a$ID'
+              minSdk 24
+              targetSdk 35
+              versionCode 1
+              versionName '1.0'
+            }
+          }
+          X
+          cat > app/src/main/AndroidManifest.xml <<X
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="$NAMA" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          X
+          cat > app/src/main/java/app/MainActivity.java <<X
+          package app;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          public class MainActivity extends Activity {
+            private WebView web;
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              web = new WebView(this);
+              web.setFitsSystemWindows(true);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              web.setWebViewClient(new WebViewClient());
+              setContentView(web);
+              try (java.util.Scanner s = new java.util.Scanner(getAssets().open("url.txt"))) {
+                web.loadUrl(s.nextLine());
+              } catch (Exception e) { finish(); }
+            }
+            @Override public void onBackPressed() {
+              if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+            }
+          }
+          X
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v6
+        with:
+          name: apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
